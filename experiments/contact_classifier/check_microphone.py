@@ -1,5 +1,6 @@
 """Record the configured JACK microphone without creating playback ports."""
 
+from contextlib import contextmanager
 import time
 
 import numpy as np
@@ -11,15 +12,17 @@ from .core import audio_quality, unique_id, write_json, write_wav
 DURATION = 5
 
 
-def capture(client, sample_rate):
-    recording = np.zeros(round(DURATION * sample_rate), dtype=np.float32)
+def capture(client, sample_rate, duration=DURATION, on_poll=None):
+    recording = np.zeros(round(duration * sample_rate), dtype=np.float32)
     client.set_input_data(0, recording)
     try:
         client.process()
-        deadline = time.monotonic() + DURATION + 5
+        deadline = time.monotonic() + duration + 5
         while client.get_state() == client.PROCESS:
             if time.monotonic() > deadline:
                 raise RuntimeError("Microphone recording timed out.")
+            if on_poll is not None:
+                on_poll()
             time.sleep(0.02)
         if client.get_state() < 0:
             raise RuntimeError("JACK stopped during recording.")
@@ -34,28 +37,38 @@ def capture(client, sample_rate):
             client.set_input_data(0, None)
 
 
-def main():
+@contextmanager
+def microphone(settings):
     from jacktools.jacksignal import JackSignal
 
-    folder = DATA_DIR.parent / "microphone_checks" / unique_id()
-    print(f"Microphone input: {AUDIO.capture_port}")
-    print("Disconnect only the speaker; leave the microphone and all USB power connected.")
-    print("Close Ubuntu Sound Settings and other recording applications first.")
-    print("This check creates no playback ports and plays no sound.")
     client = JackSignal("microphone_check")
     try:
         if client.get_state() < 0:
             raise RuntimeError("Cannot create JACK client. Run through pw-jack.")
         _, rate, _ = client.get_jack_info()
-        if rate != AUDIO.sample_rate:
-            raise RuntimeError(f"JACK is at {rate} Hz; expected {AUDIO.sample_rate} Hz.")
+        if rate != settings.sample_rate:
+            raise RuntimeError(f"JACK is at {rate} Hz; expected {settings.sample_rate} Hz.")
         if client.create_input(0, "in_0") != 0:
             raise RuntimeError("Cannot create microphone input.")
         client.silence()
-        result = client.connect_input(0, AUDIO.capture_port)
+        result = client.connect_input(0, settings.capture_port)
         if result != 0:
             raise RuntimeError(f"Cannot connect microphone (code {result}).")
 
+        yield client, rate
+    finally:
+        if client.get_state() >= 0:
+            client.silence()
+            client.disconn_input(0)
+
+
+def main():
+    folder = DATA_DIR.parent / "microphone_checks" / unique_id()
+    print(f"Microphone input: {AUDIO.capture_port}")
+    print("Disconnect only the speaker; leave the microphone and all USB power connected.")
+    print("Close Ubuntu Sound Settings and other recording applications first.")
+    print("This check creates no playback ports and plays no sound.")
+    with microphone(AUDIO) as (client, rate):
         measurements = {}
         for name, instruction in (
             ("quiet_before", "Keep quiet and hold the finger still"),
@@ -90,10 +103,6 @@ def main():
         })
         print("A repeatable level rise plus audible speech in speaking.wav supports microphone pickup.")
         print("A flat result needs further diagnosis; it does not identify the faulty component.")
-    finally:
-        if client.get_state() >= 0:
-            client.silence()
-            client.disconn_input(0)
 
 
 if __name__ == "__main__":

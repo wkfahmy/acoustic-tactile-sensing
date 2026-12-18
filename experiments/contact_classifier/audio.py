@@ -77,7 +77,7 @@ class JackAudio:
         if result != 0:
             raise RuntimeError(f"JACK could not {operation} (code {result}). Check port routing.")
 
-    def capture(self, excitation):
+    def capture(self, excitation, on_poll=None):
         self.output = np.ascontiguousarray(excitation, dtype=np.float32)
         self.input = np.zeros_like(self.output)
         self.jack.set_output_data(0, self.output)
@@ -89,6 +89,8 @@ class JackAudio:
             while self.jack.get_state() == self.jack.PROCESS:
                 if time.monotonic() > deadline:
                     raise RuntimeError("JACK capture timed out.")
+                if on_poll is not None:
+                    on_poll()
                 time.sleep(0.02)
             if self.jack.get_state() < 0:
                 raise RuntimeError("JACK failed during capture.")

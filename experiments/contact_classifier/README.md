@@ -1,7 +1,42 @@
 # Acoustic contact prototypes
 
 Contact/no-contact and three-class contact-location experiments using the starter
-kit's `JackSignal` audio API. The starter kit stays unchanged; no robot is used.
+kit's `JackSignal` audio API. The classifiers work without a robot.
+
+## Record the Panda configuration and finger microphone
+
+From the repository root, with the Panda accessible through FCI, run
+
+```bash
+conda activate franky
+pw-jack python -B -m experiments.contact_classifier.record_panda
+```
+
+The defaults are `--ip 192.168.100.11` and MAYA44 input 1 and output 1.
+Check the speaker routing before recording. Use `pw-jack jack_lsp` to list
+ports and override them with `--port` and `--playback-port`.
+
+Position the arm separately, leave the finger free of contact and let handling
+noise settle. Press Enter once and hold still until the configuration is
+complete. The script sends no motion commands. Enter `q` at the prompt to quit.
+
+Each session under `experiments/contact_classifier/runs/panda/` starts at
+`config_001/`. Each new configuration folder contains
+
+- `configuration.json` with the initial joint angles in radians, end-effector
+  transform in the base frame (translation in metres) and audio settings.
+- `passive.wav` with five seconds of microphone audio during silent output
+  (adjustable with `--seconds`).
+- `sweep_01.wav` through `sweep_05.wav` with the microphone response to the
+  classifier's one-second sweep followed by 0.15 seconds of decay.
+- A matching JSON for each mono 48 kHz WAV with joint readings and levels.
+
+The session's `summary.csv` lists each take's mean joint angles, largest joint
+range, clipping fraction and DC-removed RMS in dBFS.
+
+Joint readings bracket the recording and are polled about every 20 ms plus
+read time. Elapsed seconds use the host clock from just before the first
+state read. They are approximate and have no sample-level audio synchronization.
 
 ## Three-class experiment: no contact, tip, middle
 
