@@ -9,7 +9,8 @@ import time
 import numpy as np
 from scipy.io import wavfile
 
-from contact_classifier.audio import AudioSettings, JackAudio, audio_quality, make_excitation, speaker_evidence
+from contact_classifier.audio import AudioSettings, JackAudio, make_excitation
+from contact_classifier.core import audio_quality, speaker_evidence
 
 
 def parser(description):

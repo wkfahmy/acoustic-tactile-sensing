@@ -16,10 +16,10 @@ from sklearn.metrics import accuracy_score, confusion_matrix
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .audio import AudioSettings, audio_quality, make_excitation, speaker_evidence
+from .audio import AudioSettings, make_excitation
 
 
-LABELS = ["no_contact", "contact"]  # Default order for the binary experiment.
+LABELS = ["no_contact", "contact"]  # Fixed order for every confusion matrix.
 BAND_EDGES = np.geomspace(200, 20000, 25)
 STARTER = Path(__file__).resolve().parents[2] / "acoustic_sensing_starter_kit"
 
@@ -88,6 +88,16 @@ def load_dataset(root, settings=None):
     return settings, excitation
 
 
+def audio_quality(audio):
+    audio = np.asarray(audio, dtype=np.float64)
+    rms = float(np.sqrt(np.mean(audio ** 2)))
+    return {
+        "rms_dbfs": float(20 * np.log10(max(rms, 1e-12))),
+        "peak": float(np.max(np.abs(audio))),
+        "clipped_fraction": float(np.mean(np.abs(audio) >= 0.999)),
+    }
+
+
 def features(audio, sample_rate):
     """Log power in 24 bands, plus RMS level; shared by train/test/live."""
     frequencies, psd = signal.welch(audio, fs=sample_rate, nperseg=2048)
@@ -96,6 +106,42 @@ def features(audio, sample_rate):
         power = np.mean(psd[(frequencies >= low) & (frequencies < high)])
         bands.append(10 * np.log10(max(float(power), 1e-20)))
     return np.array(bands + [audio_quality(audio)["rms_dbfs"]])
+
+
+def speaker_evidence(silent, excited, excitation, settings):
+    """Indicative matched-filter evidence, allowing delay up to the saved tail."""
+    reference = excitation[:round(settings.sample_rate * settings.duration)].astype(np.float64)
+    reference -= reference.mean()
+
+    def correlation(audio):
+        audio = audio.astype(np.float64)
+        audio -= audio.mean()
+        scores = signal.correlate(audio, reference, mode="valid", method="fft")
+        energies = signal.convolve(audio ** 2, np.ones(len(reference)),
+                                   mode="valid", method="fft")
+        denominator = np.sqrt(np.maximum(energies, 0) * np.sum(reference ** 2))
+        scores = np.abs(scores) / np.maximum(denominator, 1e-20)
+        index = int(np.argmax(scores))
+        return float(np.clip(scores[index], 0, 1)), index / settings.sample_rate
+
+    off_corr, _ = correlation(silent)
+    on_corr, lag = correlation(excited)
+    off_quality = audio_quality(silent)
+    on_quality = audio_quality(excited)
+    rise = on_quality["rms_dbfs"] - off_quality["rms_dbfs"]
+    # Heuristic, deliberately requires both level rise and reference similarity.
+    detected = rise >= 3 and on_corr >= 0.05 and on_corr >= 2 * max(off_corr, 0.005)
+    clipped = off_quality["clipped_fraction"] > 0 or on_quality["clipped_fraction"] > 0
+    status = "evidence_detected" if detected else "inconclusive"
+    return {
+        "silence": off_quality,
+        "excited": on_quality,
+        "level_rise_db": rise,
+        "silence_correlation": off_corr,
+        "excited_correlation": on_corr,
+        "delay_seconds": lag,
+        "status": "clipped" if clipped else status,
+    }
 
 
 def load_split(root, split, settings, labels=LABELS):
@@ -114,7 +160,7 @@ def load_split(root, split, settings, labels=LABELS):
             })
     counts = Counter(record["label"] for record in records)
     if any(counts[label] < 2 for label in labels):
-        raise ValueError(f"Need at least two recordings each of {', '.join(labels)} in {split}; found {dict(counts)}.")
+        raise ValueError(f"Need at least two recordings per class in {split}; found {dict(counts)}.")
     hashes = [record["sha256"] for record in records]
     if len(set(hashes)) != len(hashes):
         raise ValueError(f"Duplicate audio in {split}; use independently recorded samples.")
@@ -135,6 +181,7 @@ def train(root, labels=LABELS):
     classifier.fit(x_train, y_train)
     model = {
         "classifier": classifier,
+        "labels": list(labels),
         "audio": asdict(settings),
         "excitation_sha256": audio_hash(excitation),
         "training_hashes": [record["sha256"] for record in records],
@@ -150,11 +197,11 @@ def load_model(path, settings, excitation, labels=LABELS):
     # Pickle must only be loaded from experiments you trust.
     with Path(path).open("rb") as handle:
         model = pickle.load(handle)
-    classes = model["classifier"].classes_
-    if set(classes) != set(labels):
-        raise ValueError(f"This model predicts {', '.join(classes)}. This experiment needs {', '.join(labels)}.")
     if model["audio"] != asdict(settings) or model["excitation_sha256"] != audio_hash(excitation):
         raise ValueError("Model and dataset acquisition settings/excitation do not match.")
+    if set(model["classifier"].classes_) != set(labels):
+        raise ValueError(f"Model classes do not match {list(labels)}. "
+                         "Choose the correct DATA_DIR or train a new model.")
     return model
 
 

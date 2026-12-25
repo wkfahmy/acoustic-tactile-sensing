@@ -1,17 +1,12 @@
-"""Run: python -B -m experiments.contact_classifier.three_class."""
-
-from pathlib import Path
+"""Run: python -B -m contact_classifier.three_class."""
 
 from .__main__ import run
-from .audio import AudioSettings
+from .settings import MAYA44, RUNS
 
 
 # Edit these settings for your experiment.
-DATA_DIR = Path(__file__).resolve().parent / "runs" / "poc_three_class"
-AUDIO = AudioSettings(
-    capture_port="MAYA44 USB+ Analog Surround 4.0:capture_FL",   # Input 1.
-    playback_port="MAYA44 USB+ Analog Surround 4.0:playback_FL",  # Output 1.
-)
+DATA_DIR = RUNS / "poc_three_class"
+AUDIO = MAYA44
 LABELS = ["no_contact", "tip_contact", "middle_contact"]
 TRAIN_SAMPLES = 20  # Per class: 60 training samples total.
 TEST_SAMPLES = 10   # Per class: 30 separate test samples total.

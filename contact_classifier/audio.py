@@ -43,52 +43,6 @@ def make_excitation(settings):
                            np.zeros(round(settings.sample_rate * settings.tail))]).astype(np.float32)
 
 
-def audio_quality(audio):
-    audio = np.asarray(audio, dtype=np.float64)
-    rms = float(np.sqrt(np.mean(audio ** 2)))
-    return {
-        "rms_dbfs": float(20 * np.log10(max(rms, 1e-12))),
-        "peak": float(np.max(np.abs(audio))),
-        "clipped_fraction": float(np.mean(np.abs(audio) >= 0.999)),
-    }
-
-
-def speaker_evidence(silent, excited, excitation, settings):
-    """Indicative matched-filter evidence, allowing delay up to the saved tail."""
-    reference = excitation[:round(settings.sample_rate * settings.duration)].astype(np.float64)
-    reference -= reference.mean()
-
-    def correlation(audio):
-        audio = audio.astype(np.float64)
-        audio -= audio.mean()
-        scores = signal.correlate(audio, reference, mode="valid", method="fft")
-        energies = signal.convolve(audio ** 2, np.ones(len(reference)),
-                                   mode="valid", method="fft")
-        denominator = np.sqrt(np.maximum(energies, 0) * np.sum(reference ** 2))
-        scores = np.abs(scores) / np.maximum(denominator, 1e-20)
-        index = int(np.argmax(scores))
-        return float(np.clip(scores[index], 0, 1)), index / settings.sample_rate
-
-    off_corr, _ = correlation(silent)
-    on_corr, lag = correlation(excited)
-    off_quality = audio_quality(silent)
-    on_quality = audio_quality(excited)
-    rise = on_quality["rms_dbfs"] - off_quality["rms_dbfs"]
-    # Heuristic, deliberately requires both level rise and reference similarity.
-    detected = rise >= 3 and on_corr >= 0.05 and on_corr >= 2 * max(off_corr, 0.005)
-    clipped = off_quality["clipped_fraction"] > 0 or on_quality["clipped_fraction"] > 0
-    status = "evidence_detected" if detected else "inconclusive"
-    return {
-        "silence": off_quality,
-        "excited": on_quality,
-        "level_rise_db": rise,
-        "silence_correlation": off_corr,
-        "excited_correlation": on_corr,
-        "delay_seconds": lag,
-        "status": "clipped" if clipped else status,
-    }
-
-
 class JackAudio:
     """One channel; no dependency on the starter scripts or robot libraries."""
 
@@ -123,7 +77,7 @@ class JackAudio:
         if result != 0:
             raise RuntimeError(f"JACK could not {operation} (code {result}). Check port routing.")
 
-    def capture(self, excitation):
+    def capture(self, excitation, on_poll=None):
         self.output = np.ascontiguousarray(excitation, dtype=np.float32)
         self.input = np.zeros_like(self.output)
         self.jack.set_output_data(0, self.output)
@@ -135,6 +89,8 @@ class JackAudio:
             while self.jack.get_state() == self.jack.PROCESS:
                 if time.monotonic() > deadline:
                     raise RuntimeError("JACK capture timed out.")
+                if on_poll is not None:
+                    on_poll()
                 time.sleep(0.02)
             if self.jack.get_state() < 0:
                 raise RuntimeError("JACK failed during capture.")

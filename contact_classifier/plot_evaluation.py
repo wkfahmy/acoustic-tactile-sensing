@@ -1,7 +1,7 @@
 """Export the latest three-class model's held-out results as PDF/PNG/SVG plots.
 
 Run from the workspace:
-    python -B -m experiments.contact_classifier.plot_evaluation
+    python -B -m contact_classifier.plot_evaluation
 """
 
 from collections import Counter

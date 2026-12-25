@@ -1,4 +1,4 @@
-"""Run from the starter kit: pw-jack .venv/bin/python -B -m contact_classifier."""
+"""Run from the workspace: python -B -m contact_classifier."""
 
 import argparse
 from pathlib import Path
@@ -7,21 +7,21 @@ import time
 
 import numpy as np
 
-from .audio import AudioSettings, JackAudio
+from .audio import JackAudio
+from .settings import BENCH_DATA, MAYA44, PCM2902, RUNS
 from .core import (LABELS, audio_quality, evaluate, features,
                    load_dataset, load_model, safe_path, speaker_evidence, train,
                    unique_id, write_json, write_wav)
 
 
 # Edit these settings for your experiment.
-DATA_DIR = Path(__file__).resolve().parents[2] / "classifier_runs" / "finger_1_bench"
-AUDIO = AudioSettings(
-    capture_port="MAYA44 USB+ Analog Surround 4.0:capture_FL",
-    playback_port="MAYA44 USB+ Analog Surround 4.0:playback_FL",
-)
+DATA_DIR = BENCH_DATA
+AUDIO = MAYA44
 TRAIN_SAMPLES = 20
 TEST_SAMPLES = 10
 CONTINUOUS = False
+
+
 PLACEMENT = {
     "no_contact": "Keep the finger and object apart.",
     "contact": "Touch the object with the finger.",
@@ -37,13 +37,12 @@ def prompt(message):
 
 def quality_message(audio):
     quality = audio_quality(audio)
-    if quality["clipped_fraction"] > 0:
-        print("  Recording clipped. Reduce the input gain and retry.")
-        return False
-    if not quality["rms_dbfs"] > -100:
-        print("  No usable microphone signal. Check the input and retry.")
-        return False
-    return True
+    print(f"  RMS {quality['rms_dbfs']:.1f} dBFS, peak {quality['peak']:.4f}, "
+          f"clipped {100 * quality['clipped_fraction']:.2f}%")
+    valid = quality["rms_dbfs"] > -100 and quality["clipped_fraction"] == 0
+    if not valid:
+        print("  Silent or clipped capture: check microphone routing/gain and retry.")
+    return valid
 
 
 def check_speaker(root, settings, excitation, trials):
@@ -86,7 +85,8 @@ def record(root, settings, excitation, split, per_class, labels=LABELS):
     with JackAudio(settings) as audio:
         for index, label in enumerate(order, 1):
             while True:
-                if not prompt(f"{index}/{len(order)}: {PLACEMENT[label]}"):
+                instruction = PLACEMENT.get(label, f"Set {label}")
+                if not prompt(f"{index}/{len(order)}: {instruction}"):
                     return
                 captured = audio.capture(excitation)
                 if not quality_message(captured):
@@ -149,22 +149,14 @@ def print_results(report):
     print(report["limitations"])
 
 
-def main(*, data_dir=None, labels=LABELS, description="Record, train and evaluate binary finger contact."):
-    data_dir = DATA_DIR if data_dir is None else data_dir
-    cli = argparse.ArgumentParser(description=description)
-    cli.add_argument("--run", default=data_dir.name, help="experiment folder name (default: %(default)s)")
-    cli.add_argument("--model", type=Path, help="use this saved model for evaluation or live predictions")
-    args = cli.parse_args()
-    if not args.run or args.run in (".", "..") or Path(args.run).name != args.run:
-        cli.error("--run must be a single folder name")
-    root = safe_path(data_dir.parent / args.run)
-    model = args.model.expanduser().resolve() if args.model else None
-    if model is not None and not model.is_file():
-        cli.error(f"Model file does not exist: {model}")
-    print(f"Experiment: {root}")
-    print(f"Classes: {', '.join(label.replace('_', ' ') for label in labels)}")
+def run(data_dir, audio_settings, train_samples, test_samples, continuous, labels=LABELS, *, model=None):
+    root = safe_path(data_dir)
     if model is not None:
         print(f"Evaluation and live predictions will use: {model}")
+    print(f"Classes: {', '.join(labels)}")
+    print(f"Training: {train_samples} per class ({train_samples * len(labels)} total); "
+          f"test: {test_samples} per class ({test_samples * len(labels)} total).")
+    print(f"Recordings and models: {root}")
     while True:
         print("\n1 Check speaker\n2 Record training samples\n3 Train model"
               "\n4 Record test samples\n5 Evaluate\n6 Live predictions\nq Quit")
@@ -174,22 +166,48 @@ def main(*, data_dir=None, labels=LABELS, description="Record, train and evaluat
         if choice not in ("1", "2", "3", "4", "5", "6"):
             print("Choose 1–6 or q.")
             continue
-        settings, excitation = load_dataset(root, AUDIO)
+        settings, excitation = load_dataset(root, audio_settings)
         if choice == "1":
             check_speaker(root, settings, excitation, trials=3)
         elif choice == "2":
-            record(root, settings, excitation, "train", TRAIN_SAMPLES, labels)
+            record(root, settings, excitation, "train", train_samples, labels)
         elif choice == "3":
             path, counts = train(root, labels)
             print(f"Training counts: {dict(counts)}\nSaved model: {path}")
         elif choice == "4":
-            record(root, settings, excitation, "test", TEST_SAMPLES, labels)
+            record(root, settings, excitation, "test", test_samples, labels)
         elif choice == "5":
             report, path = evaluate(root, model or latest_model(root), labels)
+            print("Confusion matrix: rows=true, columns=predicted; order="
+                  + ", ".join(report["labels"]))
+            print(np.array(report["confusion_matrix"]))
             print_results(report)
             print(f"Report saved: {path}")
         elif choice == "6":
-            live(root, settings, excitation, model or latest_model(root), CONTINUOUS, labels)
+            live(root, settings, excitation, model or latest_model(root), continuous, labels)
+
+
+def main(*, data_dir=None, labels=LABELS, description="Record, train and evaluate binary finger contact."):
+    cli = argparse.ArgumentParser(description=description)
+    if data_dir is None:
+        cli.add_argument("--pcm2902", action="store_true", help="open the PCM2902 binary experiment")
+    cli.add_argument("--run", help="folder name within the selected dataset parent")
+    cli.add_argument("--model", type=Path, help="use this saved model for evaluation or live predictions")
+    args = cli.parse_args()
+    audio = AUDIO
+    if data_dir is None:
+        data_dir = DATA_DIR
+        if args.pcm2902:
+            data_dir = RUNS / "poc_mic_right"
+            audio = PCM2902
+    run_name = data_dir.name if args.run is None else args.run
+    if not run_name or run_name in (".", "..") or Path(run_name).name != run_name:
+        cli.error("--run must be a single folder name")
+    root = safe_path(data_dir.parent / run_name)
+    model = args.model.expanduser().resolve() if args.model else None
+    if model is not None and not model.is_file():
+        cli.error(f"Model file does not exist: {model}")
+    run(root, audio, TRAIN_SAMPLES, TEST_SAMPLES, CONTINUOUS, labels, model=model)
 
 
 def run_cli(**options):

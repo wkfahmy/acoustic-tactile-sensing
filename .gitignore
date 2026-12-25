@@ -1,15 +1,7 @@
-
-.idea/
-
-three_locations_white_noise/
-
-lndw2022_sweep_1s/
-
-three_locations_sweep_1s/
-
+.venv/
 __pycache__/
+*.egg-info/
 
 bench_runs/
-
-.venv/
-*.egg-info/
+lndw2022_sweep_1s/
+/contact_classifier/runs/
