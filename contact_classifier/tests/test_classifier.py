@@ -13,10 +13,11 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from . import __main__ as menu
-from .core import LABELS as BINARY_LABELS
-from .core import evaluate, load_dataset, load_model, train, write_wav
-from .three_class import LABELS, TRAIN_SAMPLES
+from .. import menu
+from ..core import LABELS as BINARY_LABELS
+from ..core import evaluate, load_dataset, load_model, train, write_wav
+from ..menu import TRAIN_SAMPLES
+from ..three_class import LABELS
 
 
 class ClassifierTests(unittest.TestCase):
@@ -48,7 +49,7 @@ class ClassifierTests(unittest.TestCase):
         model = load_model(path, self.settings, self.excitation, LABELS)
         self.assertEqual(model["labels"], LABELS)
         report, report_path = evaluate(self.root, path, LABELS)
-        self.assertEqual(report["labels"], LABELS)
+        self.assertEqual(report["labels"], ["no_contact", "tip", "middle"])
         self.assertEqual(report["test_count"], 6)
         self.assertEqual(report["confusion_matrix"], [[2, 0, 0], [0, 2, 0], [0, 0, 2]])
         self.assertEqual(json.loads(report_path.read_text()), report)
@@ -115,7 +116,7 @@ class ClassifierTests(unittest.TestCase):
             menu.live(self.root, self.settings, self.excitation, path, False, LABELS)
         results = list((self.root / "live").glob("*/*.json"))
         self.assertEqual(len(results), 1)
-        self.assertEqual(json.loads(results[0].read_text())["prediction"], "tip_contact")
+        self.assertEqual(json.loads(results[0].read_text())["prediction"], "tip")
         self.assertTrue(results[0].with_suffix(".wav").exists())
 
 

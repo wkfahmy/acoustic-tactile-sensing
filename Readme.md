@@ -67,10 +67,10 @@ Check the port names in the `jack_lsp` output. If needed, pass `--capture-port` 
 
 ```bash
 # Contact or no contact
-pw-jack python -m contact_classifier
+pw-jack python -m contact_classifier.binary
 
 # No contact, tip or middle
-pw-jack python -m contact_classifier.contact_location_classifier
+pw-jack python -m contact_classifier.three_class
 ```
 
 The [classifier README](contact_classifier/README.md) lists the menu options and dataset paths under `contact_classifier/runs/`.

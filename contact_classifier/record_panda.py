@@ -8,10 +8,10 @@ import numpy as np
 
 from .audio import JackAudio, make_excitation
 from .core import audio_quality, unique_id, write_json, write_wav
-from .settings import RUNS
-from .three_class import AUDIO
+from .settings import MAYA44, RUNS
 
 
+AUDIO = MAYA44
 DATA_DIR = RUNS / "panda"
 SWEEP_COUNT = 5
 JOINT_NAMES = [f"q{i}_rad" for i in range(1, 8)]

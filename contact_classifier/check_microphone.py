@@ -1,12 +1,12 @@
 """Record the configured JACK microphone without creating playback ports."""
 
-import argparse
 from contextlib import contextmanager
+import sys
 import time
 
 import numpy as np
 
-from .settings import BENCH_DATA, MAYA44, PCM2902, RUNS
+from .settings import BENCH_DATA, MAYA44
 from .core import audio_quality, unique_id, write_json, write_wav
 
 
@@ -64,12 +64,8 @@ def microphone(settings):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pcm2902", action="store_true", help="check the PCM2902 binary setup")
-    args = parser.parse_args()
-    settings = PCM2902 if args.pcm2902 else MAYA44
-    parent = RUNS if args.pcm2902 else BENCH_DATA.parent
-    folder = parent / "microphone_checks" / unique_id()
+    settings = MAYA44
+    folder = BENCH_DATA.parent / "microphone_checks" / unique_id()
     print(f"Microphone input: {settings.capture_port}")
     print("Disconnect only the speaker; leave the microphone and all USB power connected.")
     print("Close Ubuntu Sound Settings and other recording applications first.")
@@ -112,6 +108,12 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        print(__doc__)
+        if sys.argv[1] not in ("-h", "--help"):
+            raise SystemExit("This check takes no arguments.")
+        raise SystemExit(0)
+
     try:
         main()
     except (KeyboardInterrupt, EOFError):

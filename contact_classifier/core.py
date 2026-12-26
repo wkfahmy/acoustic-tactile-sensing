@@ -19,7 +19,7 @@ from sklearn.preprocessing import StandardScaler
 from .audio import AudioSettings, make_excitation
 
 
-LABELS = ["no_contact", "contact"]  # Fixed order for every confusion matrix.
+LABELS = ["no_contact", "contact"]  # Class order for binary predictions.
 BAND_EDGES = np.geomspace(200, 20000, 25)
 STARTER = Path(__file__).resolve().parents[2] / "acoustic_sensing_starter_kit"
 
@@ -191,6 +191,13 @@ def train(root, labels=LABELS):
     with path.open("xb") as handle:
         pickle.dump(model, handle, protocol=pickle.HIGHEST_PROTOCOL)
     return path, Counter(y_train)
+
+
+def latest_model(root):
+    paths = list((root / "models").glob("*.pkl"))
+    if not paths:
+        raise ValueError(f"No saved model in {root}. Train the classifier first.")
+    return max(paths, key=lambda path: path.stat().st_mtime_ns)
 
 
 def load_model(path, settings, excitation, labels=LABELS):

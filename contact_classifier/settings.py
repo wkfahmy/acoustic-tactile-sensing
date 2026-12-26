@@ -1,4 +1,5 @@
 """Acquisition defaults and dataset locations for the classifier workflows."""
+import argparse
 from pathlib import Path
 
 from .audio import AudioSettings
@@ -16,7 +17,23 @@ MAYA44 = AudioSettings(
     capture_port="MAYA44 USB+ Analog Surround 4.0:capture_FL",
     playback_port="MAYA44 USB+ Analog Surround 4.0:playback_FL",
 )
-PCM2902 = AudioSettings(
-    capture_port="PCM2902 Audio Codec Analog Stereo:capture_FR",
-    playback_port="PCM2902 Audio Codec Analog Stereo:playback_FL",
-)
+
+
+def run_options(description, default_dir):
+    """Read the optional run folder and saved model for a classifier command."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--run", metavar="NAME", help="use a different run folder")
+    parser.add_argument("--model", type=Path, metavar="PATH", help="use a saved model")
+    args = parser.parse_args()
+
+    root = default_dir
+    if args.run is not None:
+        if args.run in ("", ".", "..") or Path(args.run).name != args.run:
+            parser.error("--run must be a single folder name")
+        root = default_dir.with_name(args.run)
+
+    if args.model is not None:
+        args.model = args.model.expanduser().resolve()
+        if not args.model.is_file():
+            parser.error(f"Model file does not exist: {args.model}")
+    return root, args.model

@@ -11,7 +11,7 @@ from unittest.mock import Mock, PropertyMock, patch
 import numpy as np
 from scipy.io import wavfile
 
-from .record_panda import AUDIO, JackAudio, make_excitation, record_session
+from ..record_panda import AUDIO, JackAudio, make_excitation, record_session
 
 
 class PandaRecordingTests(unittest.TestCase):
